@@ -1,0 +1,47 @@
+name: build-windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Compilar (release)
+        run: cargo build --release
+
+      - name: Descargar PDFium (necesario para .ai y .pdf)
+        shell: bash
+        run: |
+          curl -L -o pdfium.tgz https://github.com/bblanchon/pdfium-binaries/releases/latest/download/pdfium-win-x64.tgz
+          mkdir pdfium
+          tar -xzf pdfium.tgz -C pdfium
+
+      - name: Empaquetar versión portable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/Prisma-portable | Out-Null
+          Copy-Item target/release/prisma.exe dist/Prisma-portable/
+          Copy-Item pdfium/bin/pdfium.dll dist/Prisma-portable/
+          Copy-Item README.md, LICENSE dist/Prisma-portable/
+          Compress-Archive -Path dist/Prisma-portable/* -DestinationPath dist/Prisma-portable-win-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Prisma-portable-win-x64
+          path: dist/Prisma-portable-win-x64.zip
+
+      - name: Publicar release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Prisma-portable-win-x64.zip
